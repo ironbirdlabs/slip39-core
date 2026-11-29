@@ -13,17 +13,19 @@ use crate::shamir::{recover_secret, split_secret, MAX_SHARE_COUNT};
 use crate::share::{Share, ShareHeader, EXP_BITS, ID_BITS, MIN_SECRET_BYTES};
 use crate::{Error, Secret};
 
-/// One group of shares: `threshold` of its `count` members recover the group's part.
+/// One group of shares. Any `threshold` of its `count` shares recover the group's part of the
+/// secret.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GroupSpec {
-    /// Members needed to recover the group's part, 1 to `count`.
+    /// Shares needed to recover the group's part, from 1 to `count`. A threshold of 1 is
+    /// accepted only with a count of 1.
     pub threshold: u8,
-    /// Members issued, 1 to 16.
+    /// Shares created for the group, from 1 to 16.
     pub count: u8,
 }
 
 impl GroupSpec {
-    /// A group of `count` members of which `threshold` are needed.
+    /// A group of `count` shares, of which `threshold` are needed.
     pub const fn new(threshold: u8, count: u8) -> Self {
         Self { threshold, count }
     }
@@ -47,9 +49,9 @@ pub(crate) fn validate_groups(group_threshold: u8, groups: &[GroupSpec]) -> Resu
     Ok(())
 }
 
-/// A master secret encrypted under a passphrase, kept together with the identifier, flag and
-/// exponent that its shares must carry. Shares made through [`EncryptedSecret::split`] take
-/// those parameters from this value rather than from the caller.
+/// A master secret encrypted with a passphrase. It is stored with the identifier, extendable
+/// flag and iteration exponent that its shares must carry, and [`EncryptedSecret::split`]
+/// writes those values into every share.
 ///
 /// # Example
 ///
@@ -76,9 +78,9 @@ pub struct EncryptedSecret {
     ciphertext: Secret,
 }
 
-/// Equality compares the identifier, flag and exponent, which every share header carries in
-/// the open, and then the ciphertext bytes with the `subtle` crate's comparison, which is
-/// intended not to stop at the first difference. No constant-time behaviour is promised.
+/// Equality compares the identifier, flag and exponent first. These are public, because every
+/// share header carries them unencrypted. It then compares the ciphertext with
+/// `subtle::ConstantTimeEq`. This is a precaution, not a guarantee of constant-time behaviour.
 impl PartialEq for EncryptedSecret {
     fn eq(&self, other: &Self) -> bool {
         // Ciphertexts of different lengths compare unequal at once; the length is treated as
@@ -108,11 +110,13 @@ impl fmt::Debug for EncryptedSecret {
 }
 
 impl EncryptedSecret {
-    /// Encrypt `secret` under `passphrase` with a fresh random identifier.
+    /// Encrypt `secret` with `passphrase` and a new random identifier.
     ///
-    /// `secret` must be at least 16 bytes with an even length; 16 and 32 bytes are the sizes
-    /// the specification requires implementations to support. `iteration_exponent` scales the
-    /// PBKDF2 cost as `10000 << e`. The specification recommends `extendable` for new shares.
+    /// `secret` must be at least 16 bytes long, with an even number of bytes. The specification
+    /// requires every implementation to support 16 and 32 bytes. `passphrase` must be printable
+    /// ASCII. `iteration_exponent` sets the PBKDF2 cost to `10000 << iteration_exponent`
+    /// iterations and can be at most 15. The specification recommends `extendable` for new
+    /// shares.
     pub fn encrypt<R: RandomSource + ?Sized>(
         secret: &[u8],
         passphrase: &[u8],
@@ -162,13 +166,12 @@ impl EncryptedSecret {
         self.iteration_exponent
     }
 
-    /// Decrypt with `passphrase`. As the specification defines it, a wrong passphrase yields a
-    /// different secret rather than an error.
+    /// Decrypt with `passphrase`. A wrong passphrase does not produce an error. It produces a
+    /// different secret, as the specification defines it.
     ///
-    /// The passphrase is not checked here, although [`EncryptedSecret::encrypt`] accepts only
-    /// printable ASCII. A passphrase containing other bytes is treated, like a mistyped one, as
-    /// simply a different passphrase, so that one accepted by other software is not refused.
-    /// The reference implementation does the same.
+    /// Unlike [`EncryptedSecret::encrypt`], this accepts any bytes as a passphrase, not only
+    /// printable ASCII, because other software may have allowed such a passphrase when the
+    /// shares were made. The reference implementation does the same.
     pub fn decrypt(&self, passphrase: &[u8]) -> Zeroizing<Vec<u8>> {
         feistel(
             &self.ciphertext,
@@ -180,7 +183,8 @@ impl EncryptedSecret {
         )
     }
 
-    /// Split into groups of shares, of which `group_threshold` groups are needed to recover.
+    /// Split into groups of shares. `group_threshold` is how many groups are needed to recover
+    /// the secret.
     pub fn split<R: RandomSource + ?Sized>(
         &self,
         group_threshold: u8,
@@ -213,8 +217,11 @@ impl EncryptedSecret {
         Ok(out)
     }
 
-    /// Recover from exactly a threshold number of groups, each holding exactly its member
-    /// threshold of shares. Order does not matter and identical duplicates are ignored.
+    /// Recover the encrypted secret from shares.
+    ///
+    /// Pass exactly as many groups as the group threshold, and from each group exactly as many
+    /// shares as its member threshold. More or fewer is an error. The order of the shares does
+    /// not matter, and exact duplicates are ignored.
     pub fn recover(shares: &[Share]) -> Result<Self, Error> {
         let mut unique: Vec<&Share> = Vec::new();
         for share in shares {

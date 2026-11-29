@@ -9,8 +9,10 @@ use crate::Secret;
 const BASE_ITERATIONS: u32 = 10_000;
 const ROUNDS: u8 = 4;
 
-/// Encrypt, or decrypt when `decrypt` is set. `data` must have an even length; callers check
-/// this before calling, and the assertion is there for a caller that does not.
+/// Encrypt `data`, or decrypt it when `decrypt` is set.
+///
+/// `data` must have an even length. Callers check this first, and the assertion catches a
+/// caller that does not.
 pub(crate) fn feistel(
     data: &[u8],
     passphrase: &[u8],
