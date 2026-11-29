@@ -4,13 +4,13 @@ use zeroize::Zeroizing;
 
 use crate::{Error, Secret};
 
-/// A source of random bytes, which this crate uses as key material without assessing their
-/// quality. Implement it to supply randomness from a device or a host environment.
+/// A source of random bytes. Implement it to supply randomness from a device or a host
+/// environment. The crate uses the bytes as key material and does not test their quality.
 ///
 /// # Example
 ///
-/// The counter below stands in for a real source so the example stays short; an
-/// implementation for actual use must draw from a cryptographic generator.
+/// The counter below stands in for a real source to keep the example short. An implementation
+/// for actual use must draw from a cryptographic random generator.
 ///
 /// ```
 /// use slip39_core::{generate_mnemonics_with_rng, Error, GroupSpec, RandomSource};

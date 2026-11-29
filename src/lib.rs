@@ -1,18 +1,21 @@
 //! A minimal implementation of SLIP-39, Shamir's Secret Sharing for mnemonic codes.
 //!
-//! Written from the specification and tested against the reference implementation
-//! (trezor/python-shamir-mnemonic 0.3.0) and its published test vectors. Includes the
-//! two-level group scheme, passphrase encryption and the extendable backup flag.
+//! The crate is written from the specification and tested against the reference
+//! implementation (trezor/python-shamir-mnemonic 0.3.0) and its published test vectors. It
+//! supports groups of shares, an optional passphrase and the extendable backup flag.
 //!
-//! The API has three layers. [`generate_mnemonics`] and [`combine_mnemonics`] do everything
-//! in one call. [`EncryptedSecret`] exposes the passphrase step and the sharing step
-//! separately, as the specification defines them. [`Share`] encodes and decodes single
-//! mnemonics. Randomness comes from a [`RandomSource`] supplied by the caller, or from the
-//! operating system through [`OsRandom`] when the `getrandom` feature is on, as it is by default.
+//! The API has three layers:
+//!
+//! - [`generate_mnemonics`] and [`combine_mnemonics`] do everything in one call.
+//! - [`EncryptedSecret`] runs the passphrase step and the sharing step separately.
+//! - [`Share`] encodes and decodes single mnemonics.
+//!
+//! Randomness comes from the operating system through [`OsRandom`], which needs the
+//! `getrandom` feature (on by default), or from a [`RandomSource`] that you supply.
 //!
 //! Buffers holding secrets are wrapped in [`Zeroizing`], which attempts to overwrite them when
-//! dropped. This is best effort: it does not cover copies made by the compiler, allocator or
-//! operating system, nor the mnemonic strings returned to the caller.
+//! dropped. This is best effort. It does not cover copies made by the compiler, allocator or
+//! operating system, or the mnemonic strings returned to the caller.
 //!
 //! # Example
 //!
@@ -53,11 +56,10 @@ pub use secret::{EncryptedSecret, GroupSpec};
 pub use share::{wordlist, Share, ShareHeader};
 pub use zeroize::Zeroizing;
 
-/// A byte buffer that the wrapper attempts to overwrite when dropped.
+/// A byte buffer that `Zeroizing` attempts to overwrite when dropped.
 ///
-/// Buffers of this type are meant to be allocated at their final size: a `Vec` that grows
-/// moves to a new allocation and leaves the old one behind without overwriting it, which
-/// `Zeroizing` does not cover.
+/// Allocate these buffers at their final size. A `Vec` that grows moves to a new allocation,
+/// and `Zeroizing` does not overwrite the old one.
 pub(crate) type Secret = Zeroizing<Vec<u8>>;
 
 /// Split `master_secret` into groups of mnemonics using randomness from the operating system.
@@ -84,11 +86,16 @@ pub fn generate_mnemonics(
 
 /// Split `master_secret` into groups of mnemonics.
 ///
-/// `group_threshold` of the `groups` are needed to recover. `master_secret` must be at least
-/// 16 bytes with an even length; 16 and 32 bytes are the sizes the specification requires
-/// implementations to support, and other sizes may not be accepted by other software or
-/// devices. `iteration_exponent` scales the PBKDF2 cost as `10000 << e`. The specification
-/// recommends `extendable` for newly created shares.
+/// - `group_threshold` is how many of the `groups` are needed to recover the secret.
+/// - `master_secret` must be at least 16 bytes long, with an even number of bytes. The
+///   specification requires every implementation to support 16 and 32 bytes; other software
+///   or devices may reject other sizes.
+/// - `passphrase` must be printable ASCII. It may be empty.
+/// - `extendable` sets the extendable backup flag, which the specification recommends for new
+///   shares.
+/// - `iteration_exponent` sets the PBKDF2 cost to `10000 << iteration_exponent` iterations.
+///   It can be at most 15.
+/// - `rng` supplies the random bytes.
 pub fn generate_mnemonics_with_rng<R: RandomSource + ?Sized>(
     group_threshold: u8,
     groups: &[GroupSpec],
@@ -114,20 +121,22 @@ pub fn generate_mnemonics_with_rng<R: RandomSource + ?Sized>(
         .collect())
 }
 
-/// Recover the master secret from exactly a threshold number of groups, each holding exactly
-/// its member threshold of mnemonics. Order does not matter, identical duplicates are ignored,
-/// and word case is ignored. The result is returned in a [`Zeroizing`] wrapper.
+/// Recover the master secret from mnemonics.
 ///
-/// A wrong passphrase yields a different secret rather than an error, as the specification
-/// defines it. The passphrase is checked for printable ASCII when shares are generated but not
-/// here, so that a passphrase other software accepted is not refused; see
-/// [`EncryptedSecret::decrypt`].
+/// Pass exactly as many groups as the group threshold, and from each group exactly as many
+/// mnemonics as its member threshold. More or fewer is an error. The order of the mnemonics
+/// and the case of the words do not matter, and exact duplicates are ignored. The secret is
+/// returned in a [`Zeroizing`] wrapper.
 ///
-/// The shares decide the cost of this call: the passphrase cipher runs PBKDF2 for
-/// `10000 << e` iterations at the iteration exponent they carry, which is over three hundred
-/// million iterations at the maximum exponent of 15. Shares from an untrusted source can
-/// therefore demand minutes of work. To put a ceiling on that, decode and assemble the shares
-/// first, which runs no key derivation, check the exponent, and decrypt only if it is
+/// A wrong passphrase does not produce an error. It produces a different secret, as the
+/// specification defines it. Any bytes are accepted as a passphrase here, although generating
+/// shares requires printable ASCII; [`EncryptedSecret::decrypt`] explains why.
+///
+/// The shares set the cost of this call. The passphrase cipher runs PBKDF2 for `10000 << e`
+/// iterations, where `e` is the iteration exponent stored in the shares. At the maximum
+/// exponent of 15 that is over three hundred million iterations, so shares from an untrusted
+/// source can demand minutes of work. To set a limit, decode and combine the shares first,
+/// which runs no key derivation. Then check the exponent, and decrypt only if it is
 /// acceptable:
 ///
 /// ```

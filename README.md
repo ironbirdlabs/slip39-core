@@ -4,20 +4,32 @@
 [![crates.io](https://img.shields.io/crates/v/slip39-core.svg)](https://crates.io/crates/slip39-core)
 [![docs.rs](https://docs.rs/slip39-core/badge.svg)](https://docs.rs/slip39-core)
 
-[SLIP-39](https://github.com/satoshilabs/slips/blob/master/slip-0039.md), Shamir's Secret
-Sharing for mnemonic codes, is a standard for splitting a secret, such as an encryption key, into
-several lists of words that can be kept in different places or by different people. Each list is
-a share. As the specification describes it, a number of shares chosen when splitting is needed to
-reconstruct the secret, and fewer than that reveal nothing about it.
+`slip39-core` turns a secret, such as an encryption key, into several separate pieces. Each
+piece is a list of ordinary words that can be written down. The pieces can be kept in different
+places or given to different people, and the secret is put back together from enough of them.
 
-This crate is a small Rust implementation of that standard. It splits a secret of 16 bytes or
-more into groups of word lists and attempts to recover it from a threshold of them, and it is
-intended to follow the SLIP-39 specification published by SatoshiLabs. It includes the two-level
-group scheme, the passphrase cipher, and the extendable backup flag.
+For example, you can make five pieces and require three. The scheme is designed so that:
 
-About 1,350 lines of Rust in `src/`, comments and tests included, and six dependencies. It is
-written from the specification, and CI tests it against the reference implementation; "Status"
-below says what those tests cover and what they cannot show.
+- any three of the five pieces recover the secret, so one or two can be lost;
+- one or two pieces on their own reveal nothing about the secret.
+
+Each piece is called a **share**, and the number required is the **threshold**. The method is
+known as Shamir's Secret Sharing.
+[SLIP-39](https://github.com/satoshilabs/slips/blob/master/slip-0039.md) is the published
+standard that defines how shares are made and written as words, and this crate is a small Rust
+implementation of it. A share is 20 words for a 16-byte secret and 33 words for a 32-byte
+secret, for example:
+
+```text
+duckling enlarge academic academic agency result length solution fridge kidney ...
+```
+
+The crate also supports groups of shares, an optional passphrase and the extendable backup
+flag; see "Choosing parameters".
+
+The crate is under 1,000 lines of source code and has six dependencies. It is written from the
+specification published by SatoshiLabs and tested against the reference implementation. It is
+experimental; "Status" below says what the tests cover.
 
 ```toml
 [dependencies]
@@ -26,14 +38,19 @@ slip39-core = "0.1"
 
 ## Status
 
-Experimental. On every push, CI runs the 45 test vectors published with the reference
-implementation, checks that accepted vectors re-encode to the same words, exchanges shares in
-both directions with Trezor's Python package, and compares which malformed mnemonics and which
-selections of shares each of the two rejects (see `tests/interop`). Testing of this kind can
-show the presence of defects, not their absence.
+Experimental. On every push, CI tests the crate against the reference implementation, Trezor's
+Python package:
 
-Keep an independent backup of any secret you process with this software, and rehearse recovery
-before relying on it.
+- It runs the 45 test vectors published with the reference implementation, and checks that
+  accepted vectors encode back to the same words.
+- It exchanges shares with the reference implementation in both directions.
+- It generates malformed mnemonics and selections of shares at random, and checks that both
+  implementations accept and reject the same ones (see `tests/interop`).
+
+Passing these tests does not show that the crate is free of defects.
+
+Keep an independent backup of any secret you use with this software, and test recovery before
+relying on it.
 
 ## Library
 
@@ -42,7 +59,7 @@ use slip39_core::GroupSpec;
 
 let secret = [0x42u8; 32];
 
-// Two groups, a 1-of-1 and a 3-of-5, with a group threshold of 2, which asks for both.
+// Two groups, a 1-of-1 and a 3-of-5. The group threshold of 2 means both are needed.
 let groups = [GroupSpec::new(1, 1), GroupSpec::new(3, 5)];
 let groups = slip39_core::generate_mnemonics(2, &groups, &secret, b"", true, 1)
     .expect("parameters accepted");
@@ -56,52 +73,56 @@ assert_eq!(*recovered, secret);
 ```
 
 `generate_mnemonics(group_threshold, groups, secret, passphrase, extendable, iteration_exponent)`
-takes a `GroupSpec { threshold, count }` per group and draws randomness from the operating
-system. `combine_mnemonics` expects exactly the threshold number of groups, each with exactly
-its member threshold of shares; order does not matter, identical duplicates are ignored, and
-word case is ignored. The recovered secret is returned in a `Zeroizing<Vec<u8>>`, which attempts
-to overwrite its contents when dropped.
+takes one `GroupSpec { threshold, count }` per group and gets its randomness from the operating
+system. It returns one list of mnemonics per group.
 
-Four more things are exposed for callers that need them:
+`combine_mnemonics` needs exactly as many groups as the group threshold, and from each group
+exactly as many shares as that group's threshold. More or fewer is an error. The order of the
+shares and the case of the words do not matter, and exact duplicates are ignored. The secret is
+returned in a `Zeroizing<Vec<u8>>`, which attempts to overwrite its contents when dropped.
 
-- `Error` is an enum you can match on: which word was invalid, that a checksum failed, that
-  shares belong to different sets, how many groups or shares are missing, and so on.
-- `generate_mnemonics_with_rng` takes any `RandomSource` you implement, for devices and hosts
-  that supply their own randomness. The `getrandom` feature, on by default, provides `OsRandom`.
-- `EncryptedSecret` separates the passphrase step from the sharing step, as the specification
-  defines them: `encrypt`, `split`, `recover`, `decrypt`. The ciphertext is kept together with
-  the identifier, flag and exponent its shares must carry.
-- `Share::from_mnemonic` and `Share::to_mnemonic` encode and decode single shares, and
-  `wordlist()` exposes the 1024 words.
+The crate also exposes:
+
+- `Error`, an enum you can match on. Its variants say what went wrong: which word was invalid,
+  a failed checksum, shares from different sets, how many groups or shares are missing, and so
+  on.
+- `generate_mnemonics_with_rng`, which takes any `RandomSource` you implement, for devices and
+  hosts that supply their own randomness. The `getrandom` feature, on by default, provides
+  `OsRandom`.
+- `EncryptedSecret`, which runs the passphrase step and the sharing step separately, through
+  `encrypt`, `split`, `recover` and `decrypt`. It holds the encrypted secret together with the
+  identifier, extendable flag and iteration exponent that go into every share.
+- `Share::from_mnemonic` and `Share::to_mnemonic`, which decode and encode single shares, and
+  `wordlist()`, which returns the 1024 words.
 
 For a worked application, see [keyshard](https://github.com/ironbirdlabs/keyshard), a small
 tool built on this crate that backs up a key file as shares.
 
 ## Choosing parameters
 
-- **Layout.** A single group, such as 2-of-3 or 3-of-5, is the simplest arrangement. Groups
-  model distinct sets of custodians: the specification's worked example is 2 of 4 groups,
-  consisting of a 1-of-1, a 1-of-1, a 3-of-5 and a 2-of-6. A group with threshold 1 may hold
-  only one member; the specification forbids more because any one of them alone would carry the
-  whole group's share.
-- **Extendable.** The specification says newly created shares should set this flag. Clear it only
-  to produce the pre-2024 format for software that predates the flag.
-- **Iteration exponent.** The passphrase cipher runs PBKDF2 for `10000 << e` iterations. The
-  reference implementation's default is 1, about 20,000 iterations, which takes a fraction of a
-  second on a laptop. Higher values make guessing a passphrase slower, and recovery slower by
-  the same factor. Shares carry the exponent, so when recovering shares from a source you do
-  not trust, the shares set the cost; the `combine_mnemonics` documentation shows how to check
-  the exponent before paying it.
-- **Passphrase.** Optional. Left empty, the shares alone recover the secret. See "Things to
-  know" below for how a wrong passphrase behaves.
-- **Secret size.** 32 bytes for a key; 16 bytes when a 128-bit secret is all that is needed.
-  These are the two sizes the specification requires implementations to support.
+- **Layout.** A single group, such as 2-of-3 or 3-of-5, is the simplest arrangement. Use several
+  groups when different sets of people hold shares. The specification's example needs 2 of 4
+  groups: two 1-of-1 groups, a 3-of-5 and a 2-of-6. A group with a threshold of 1 can contain
+  only one share. The specification forbids more, because each would be a full copy of the
+  group's part of the secret.
+- **Extendable.** The specification says new shares should set this flag. Clear it only to make
+  shares in the pre-2024 format, for software that predates the flag.
+- **Iteration exponent.** The passphrase cipher runs PBKDF2 for `10000 << e` iterations, where
+  `e` is the exponent. The reference implementation's default is 1, which is 20,000 iterations
+  and takes a fraction of a second on a laptop. Each step up doubles the work needed to guess a
+  passphrase, and doubles the time recovery takes. The exponent is stored in the shares, so
+  shares from a source you do not trust can make recovery very slow. The `combine_mnemonics`
+  documentation shows how to check the exponent first.
+- **Passphrase.** Optional. With an empty passphrase, the shares alone recover the secret. A
+  wrong passphrase does not produce an error; see "Things to know" below.
+- **Secret size.** Use 32 bytes for a key, or 16 bytes if a 128-bit secret is enough. These are
+  the two sizes the specification requires every implementation to support.
 
 ## Command line
 
-A small example binary exists for scripting and interoperability checks. It does not accept a
-secret or a passphrase as a command-line argument, since arguments can be recorded in shell
-history and are visible in the process list.
+The crate includes a small example program for scripting and interoperability checks. It does
+not take a secret or a passphrase as a command-line argument, because arguments can be recorded
+in shell history and are visible in the process list.
 
 ```sh
 # Split: the hex secret comes in on stdin, one mnemonic per line goes out.
@@ -111,11 +132,15 @@ openssl rand -hex 32 | cargo run -q --example cli -- split 2 1of1 3of5 > shares.
 sed -n '1p;2,4p' shares.txt | cargo run -q --example cli -- combine
 ```
 
-Add `--passphrase-file PATH` to either command to use a passphrase stored in a file whose
-permissions you have restricted, for example with `chmod 600`. Add `--no-ext` to `split` for the
-pre-2024 share format, and `--exponent E` to set the iteration exponent, which defaults to 0.
-A third command, `decode`, reads mnemonics on stdin and prints each share's fields, its value
-included, or the reason it was rejected.
+Options:
+
+- `--passphrase-file PATH`, for `split` and `combine`, reads the passphrase from a file.
+  Restrict the file's permissions first, for example with `chmod 600`.
+- `--no-ext`, for `split`, makes shares in the pre-2024 format.
+- `--exponent E`, for `split`, sets the iteration exponent. The default is 0.
+
+A third command, `decode`, reads mnemonics on stdin. For each one it prints the share's fields,
+including its value, or the reason it was rejected.
 
 ## Testing
 
@@ -134,22 +159,23 @@ by SLIP-39, not by this crate, so it is not expected to change with the crate ve
 
 ## Things to know
 
-- A wrong passphrase does not produce an error. As specified by SLIP-39, it yields a different
-  secret that looks like any other. If you use a passphrase, back it up separately from the shares.
-- The secret must be at least 16 bytes with an even length. 16 and 32 bytes are the sizes the
-  specification requires implementations to support; other sizes may not be accepted by other
-  software or devices. Anything larger than 32 bytes would need to be encrypted with a key of
-  that size, with the key being what is shared.
+- A wrong passphrase does not produce an error. It produces a different secret, and nothing
+  marks that secret as wrong. SLIP-39 specifies this behaviour. If you use a passphrase, back it
+  up separately from the shares.
+- The secret must be at least 16 bytes long, with an even number of bytes. The specification
+  requires every implementation to support 16 and 32 bytes; other software or devices may reject
+  other sizes. For anything larger than 32 bytes, encrypt it with a 32-byte key and split the
+  key instead.
 - Buffers holding secrets are wrapped in `Zeroizing`, which attempts to overwrite them when
-  dropped. This is best effort: it does not cover copies the compiler, allocator or operating
-  system may make, swap, core dumps, or the mnemonic strings returned to you.
-- Some care is taken over side channels, with no promise of constant-time behaviour, since
-  compilers may transform the code. The GF(256) multiply and the checksum are written without
-  lookup tables or data-dependent branches. The digest check and equality on `Share` and
-  `EncryptedSecret` compare secret bytes with the `subtle` crate's comparison, which is intended
-  not to stop at the first difference. Word lookup compares every entry of the list rather than
-  stopping at a match.
-- Randomness is requested from the operating system through `getrandom`.
+  dropped. This is best effort. It does not cover copies made by the compiler, allocator or
+  operating system, memory written to swap or core dumps, or the mnemonic strings returned to
+  you.
+- The code takes some precautions against side channels. It does not guarantee constant-time
+  behaviour, because compilers may transform the code. Multiplication in GF(256) and the
+  checksum use no lookup tables and no branches that depend on the data. The digest check and
+  `==` on `Share` and `EncryptedSecret` compare secret bytes with the `subtle` crate. Word
+  lookup compares the word against every entry in the list instead of stopping at a match.
+- By default, randomness comes from the operating system through the `getrandom` crate.
 - Requires Rust 1.87 or newer.
 
 ## License

@@ -123,7 +123,8 @@ fn words_to_bytes(words: &[u16], pad: usize) -> Result<Secret, Error> {
     Ok(bytes)
 }
 
-/// The metadata carried by every share. Thresholds and counts are 1-based, indices 0-based.
+/// The metadata carried by every share. Thresholds and counts are the actual numbers, from 1
+/// to 16. Indices run from 0 to 15.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShareHeader {
     /// Random 15-bit value shared by every share of one secret.
@@ -157,8 +158,8 @@ impl ShareHeader {
     }
 }
 
-/// One mnemonic share. Constructed through [`Share::new`] or [`Share::from_mnemonic`], both of
-/// which check the header fields and the value length.
+/// One mnemonic share. Create it with [`Share::new`] or [`Share::from_mnemonic`]. Both check
+/// the header fields and the length of the value.
 ///
 /// # Example
 ///
@@ -181,9 +182,8 @@ pub struct Share {
     value: Secret,
 }
 
-/// Equality compares the headers, which are public, and then the value bytes with the `subtle`
-/// crate's comparison, which is intended not to stop at the first difference. No constant-time
-/// behaviour is promised.
+/// Equality compares the headers first, which are public. It then compares the values with
+/// `subtle::ConstantTimeEq`. This is a precaution, not a guarantee of constant-time behaviour.
 impl PartialEq for Share {
     fn eq(&self, other: &Self) -> bool {
         // Values of different lengths compare unequal at once; the length is treated as public.

@@ -1,5 +1,5 @@
-//! Shamir's secret sharing as SLIP-39 specifies it: byte-wise over GF(256), with the secret at
-//! x = 255 and a digest share at x = 254 intended to let recovery detect wrong or corrupted
+//! Shamir's secret sharing as SLIP-39 specifies it, byte by byte over GF(256). The secret is at
+//! x = 255. A digest share at x = 254 is there so that recovery can detect wrong or corrupted
 //! shares.
 
 use hmac::{Hmac, Mac};
@@ -24,9 +24,10 @@ fn digest(random: &[u8], secret: &[u8]) -> [u8; DIGEST_LEN] {
     out[..DIGEST_LEN].try_into().expect("digest is 32 bytes")
 }
 
-/// Split `secret` into `count` shares of which any `threshold` recover it. Callers validate
-/// the parameters before reaching here; the assertion is there for a caller that does not,
-/// since shares made from parameters out of range may be impossible to recover.
+/// Split `secret` into `count` shares, any `threshold` of which recover it.
+///
+/// Callers validate the parameters first. The assertion catches a caller that does not,
+/// because shares made with out-of-range parameters may be impossible to recover.
 pub(crate) fn split_secret<R: RandomSource + ?Sized>(
     rng: &mut R,
     threshold: u8,
@@ -80,8 +81,8 @@ pub(crate) fn recover_secret(threshold: u8, shares: &[(u8, &[u8])]) -> Result<Se
 mod tests {
     use super::*;
 
-    /// Fails if asked for anything, so a call that got past the assertion would return an
-    /// error rather than panic, and the test would fail.
+    /// A random source that fails on every request. If a call got past the assertion, it would
+    /// return an error instead of panicking, and the `should_panic` test would fail.
     struct Unused;
 
     impl RandomSource for Unused {

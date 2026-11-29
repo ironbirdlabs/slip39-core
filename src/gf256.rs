@@ -5,8 +5,9 @@ use zeroize::Zeroizing;
 
 use crate::{Error, Secret};
 
-/// Multiply written without lookup tables or data-dependent branches, to avoid secret-dependent
-/// memory access. No constant-time behaviour is promised; compilers may transform this code.
+/// Multiply in GF(256), without lookup tables or branches that depend on the data. This is a
+/// precaution against side channels, not a guarantee of constant-time behaviour, because
+/// compilers may transform the code.
 pub(crate) fn mul(mut a: u8, mut b: u8) -> u8 {
     let mut r = 0u8;
     for _ in 0..8 {

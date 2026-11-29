@@ -5,6 +5,14 @@ format. Version numbers follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-11-29
+
+Documentation only; no change to the code.
+
+- README and doc comments reworded for clarity.
+- README: a new opening that explains shares and thresholds with an example.
+- README: the size is stated as under 1,000 lines of source code.
+
 ## [0.1.4] - 2026-11-25
 
 Follow-ups from a third review. No change to the share format or the public API.
@@ -92,7 +100,8 @@ First release.
 - Tests: the 45 reference vectors with expected error variants, black-box API tests, a two-way
   interoperability check against the reference Python implementation, and three fuzz targets.
 
-[Unreleased]: https://github.com/ironbirdlabs/slip39-core/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/ironbirdlabs/slip39-core/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/ironbirdlabs/slip39-core/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/ironbirdlabs/slip39-core/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/ironbirdlabs/slip39-core/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/ironbirdlabs/slip39-core/compare/v0.1.1...v0.1.2
